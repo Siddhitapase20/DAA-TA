@@ -1,79 +1,82 @@
-import matplotlib.pyplot as plt
+
 import networkx as nx
 import random
 import time
-import statistics
+import matplotlib.pyplot as plt
+from pulp import LpProblem, LpVariable, LpMinimize, lpSum
 
-def graph(n, p):
+def make(n, p):
     g = nx.Graph()
     for i in range(n):
-        if i < n - 1:
-            g.add_edge(i, i + 1)
-        if random.random() < p:
-            k = random.randint(0, n - 1)
-            g.add_edge(i, k)
+        g.add_node(i)
+    for i in range(n):
+        for j in range(i + 1, n):
+            if random.random() < p:
+                g.add_edge(i, j)
     return g
-def num_edges(g):
-    return g.number_of_edges()
 
 def greedy(g):
-    temp = g.copy()
     s = set()
-    while num_edges(temp) > 0:
-        d = dict(temp.degree())
-        top = None
-        val = -1
-        for k, v in d.items():
-            if v > val:
-                val = v
-                top = k
-        s.add(top)
-        temp.remove_node(top)
-    return s
-
-def random_function(g):
-    ed = list(g.edges())
-    s = set()
-    while ed:
-        u, v = random.choice(ed)
-        ed = [e for e in ed if u not in e and v not in e]
-        s.add(u)
-        s.add(v)
+    e = list(g.edges())
+    while e:
+        u, v = random.choice(e)
+        s.update([u, v])
+        e = [x for x in e if u not in x and v not in x]
     return s
 
 def lp(g):
-    d = dict(g.degree())
-    nodes = sorted(d, key=d.get, reverse=True)
-    limit = max(1, len(nodes) // 3)
-    s = set(nodes[:limit])
-    if not s:
-        s.add(random.choice(list(g.nodes())))
+    m = LpProblem("cover", LpMinimize)
+    x = {v: LpVariable(f"x{v}", 0, 1) for v in g.nodes()}
+    m += lpSum(x[v] for v in g.nodes())
+    for (u, v) in g.edges():
+        m += x[u] + x[v] >= 1
+    m.solve()
+    s = {v for v in g.nodes() if x[v].value() >= 0.5}
     return s
 
-if __name__ == "__main__":
-    n = 100
-    t = 10
-    p1 = [0.01, 0.02, 0.05]
-    a1, v1, t1 = [], [], []
+def random_fun(g):
+    s = set()
+    e = list(g.edges())
+    while e:
+        u, v = random.choice(e)
+        pick = random.choice([u, v])
+        s.add(pick)
+        e = [x for x in e if pick not in x]
+    return s
 
-    for p in p1:
-        sz, tm = [], []
-        for _ in range(t):
-            g = graph(n, p)
-            st = time.time()
-            c = random_function(g)
-            en = time.time()
-            sz.append(len(c))
-            tm.append(en - st)
-        a1.append(statistics.mean(sz))
-        v1.append(statistics.pvariance(sz))
-        t1.append(statistics.mean(tm))
-        print("time =", round(sum(tm)/len(tm), 4), "sec")
+def cover_check(g, s):
+    total = len(g.edges())
+    c = sum(1 for (u, v) in g.edges() if u in s or v in s)
+    if total == 0:
+        return 1
+    return c / total
 
-    plt.plot(p1, a1, 'o-', label='avg size')
-    plt.plot(p1, t1, '^-', label='time')
-    plt.plot(p1, v1, 's-', label='var')
-    plt.title('Vertex Cover Graph')
-    plt.xlabel('Edge Prob')
-    plt.legend()
+def run(n=100, p=0.05):
+    g = make(n, p)
+    print("Graph:", n, "nodes,", len(g.edges()), "edges")
+
+    t1 = time.time()
+    a = greedy(g)
+    t1 = time.time() - t1
+
+    t2 = time.time()
+    b = lp(g)
+    t2 = time.time() - t2
+
+    t3 = time.time()
+    c = random_fun(g)
+    t3 = time.time() - t3
+
+    print("\n--- Result ---")
+    print("Method     Size    Time(s)   Cover(%)")
+    print("------------------------------------")
+    print("Greedy   ", len(a), "   ", round(t1, 4), "   ", round(cover_check(g, a)*100, 2))
+    print("LP       ", len(b), "   ", round(t2, 4), "   ", round(cover_check(g, b)*100, 2))
+    print("Random   ", len(c), "   ", round(t3, 4), "   ", round(cover_check(g, c)*100, 2))
+
+    nx.draw(g, with_labels=True, node_color="skyblue", edge_color="gray")
+    plt.title("IoT Sensor Network Graph")
     plt.show()
+
+if __name__ == "__main__":
+    run(100, 0.05)
